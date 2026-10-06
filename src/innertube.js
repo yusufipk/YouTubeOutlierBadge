@@ -336,6 +336,7 @@ var OBTube = (function () {
         channelId: /^UC[\w-]{22}$/.test(channelId) ? channelId : null,
         views: views,
         title: P.textOf(primary.title),
+        channel: P.textOf(owner.title),
         publishedText: P.textOf(primary.dateText)
       };
     });

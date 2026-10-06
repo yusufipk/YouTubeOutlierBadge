@@ -78,8 +78,41 @@
       return OBStore.stats();
     }).then(function (st) {
       $("stats").textContent = T.t("popupStatsChannels", st.channels);
-      return askTabStats();
+      return Promise.all([askTabStats(), askCurrent()]);
     });
+  }
+
+  /* The video open in the active tab, so it can be saved without the badge
+   * menu or the watch panel. Asked again on every refresh because applyTexts
+   * resets the button label. */
+  var current = null;
+  var currentSaved = false;
+
+  function showSaveLabel() {
+    $("currentSave").textContent = T.t(currentSaved ? "menuUnsave" : "menuSave");
+  }
+
+  function askCurrent() {
+    return api.tabs.query({ active: true, currentWindow: true }).then(function (tabs) {
+      if (!tabs.length) return null;
+      return api.tabs.sendMessage(tabs[0].id, { type: "ob-current" });
+    }).then(function (ctx) {
+      if (!ctx || !ctx.videoId) { clearCurrent(); return; }
+      current = ctx;
+      $("currentTitle").textContent = ctx.title || ctx.videoId;
+      $("currentTitle").title = ctx.title || "";
+      return OBStore.libraryHas(ctx.videoId).then(function (has) {
+        currentSaved = has;
+        showSaveLabel();
+        $("current").hidden = false;
+      });
+    }).catch(clearCurrent); /* not a YouTube tab, nothing to save */
+  }
+
+  function clearCurrent() {
+    current = null;
+    currentSaved = false;
+    $("current").hidden = true;
   }
 
   /* Açık YouTube sekmesindeki sayaçlar: rozet çıkmıyorsa nedeni burada görünür. */
@@ -114,6 +147,23 @@
     $("library").addEventListener("click", function () {
       api.tabs.create({ url: api.runtime.getURL("library/library.html") });
       window.close();
+    });
+
+    $("currentSave").addEventListener("click", function () {
+      var btn = $("currentSave");
+      if (!current || btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = "…";
+      var job = currentSaved
+        ? OBStore.libraryRemove(current.videoId).then(function () { currentSaved = false; return "menuRemoved"; })
+        : OBActions.save(current).then(function () { currentSaved = true; return "menuSaved"; });
+      job.then(function (doneKey) {
+        btn.textContent = T.t(doneKey);
+        setTimeout(function () { btn.disabled = false; showSaveLabel(); }, 1200);
+      }, function () {
+        btn.disabled = false;
+        btn.textContent = T.t("menuFailed");
+      });
     });
 
     $("clear").addEventListener("click", function () {

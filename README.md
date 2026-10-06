@@ -12,7 +12,8 @@ page also gets a panel with the score's details and the channel's recent view
 distribution. Clicking a badge opens a small menu to copy the thumbnail and
 title, download the thumbnail, or save the video into the extension's own
 library, where entries live in projects, can be exported and imported as JSON,
-and get their scores refreshed when the page opens.
+and get their scores refreshed when the page opens. The video you are watching
+can also be saved from the watch panel or the toolbar popup.
 
 No server, no API key, no account: the extension calls YouTube's own internal
 (InnerTube) endpoint from inside youtube.com, without session credentials. One

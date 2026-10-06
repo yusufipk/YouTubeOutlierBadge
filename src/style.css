@@ -128,6 +128,27 @@
   color: var(--yt-spec-text-secondary, #909090);
 }
 
+.ob-panel-save {
+  margin-left: auto;
+  padding: 5px 12px;
+  border: 1px solid var(--yt-spec-10-percent-layer, rgba(128, 128, 128, 0.35));
+  border-radius: 16px;
+  background: transparent;
+  color: var(--yt-spec-text-primary, inherit);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ob-panel-save:hover:not(:disabled) {
+  background: var(--yt-spec-10-percent-layer, rgba(128, 128, 128, 0.18));
+}
+
+.ob-panel-save:disabled { cursor: default; opacity: 0.7; }
+
 .ob-panel-body {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));

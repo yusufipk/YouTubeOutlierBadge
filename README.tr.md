@@ -11,7 +11,8 @@ ayrıca skorun ayrıntısı ve kanalın son videolarının izlenme dağılımı 
 Rozete tıklamak küçük bir menü açar: kapak ve başlığı panoya kopyala, kapağı
 indir ya da videoyu eklentinin kendi kütüphanesine kaydet; kütüphanede kayıtlar
 projelere ayrılır, JSON olarak dışa ve içe aktarılır, skorlar sayfa açılınca
-tazelenir.
+tazelenir. İzlediğin video, video sayfasındaki panelden ya da eklentinin
+ikonundan da kaydedilebilir.
 
 Sunucu, API anahtarı, hesap yok: eklenti youtube.com içinden YouTube'un kendi
 dahili (InnerTube) ucuna oturumsuz istek atar. Kanal başına bir istek, sonucu

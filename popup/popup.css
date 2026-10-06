@@ -44,6 +44,22 @@ button:hover { background: #3c4043; }
 
 .wide { width: 100%; margin-top: 8px; }
 
+.current {
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #3c4043;
+}
+
+.current-title {
+  color: #9aa0a6;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.current .wide { margin-top: 6px; }
+
 .warn {
   margin-bottom: 10px;
   padding: 8px;

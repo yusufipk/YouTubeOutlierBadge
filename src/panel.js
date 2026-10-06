@@ -105,6 +105,48 @@ var OBPanel = (function () {
     return r;
   }
 
+  /* Add/remove toggle for the video being watched, the panel's counterpart of
+   * the badge menu's library item. The panel is redrawn whenever YouTube
+   * rebuilds the metadata block, so the saved state is read from storage on
+   * every render instead of being kept here. */
+  function saveButton(data) {
+    var btn = el("button", "ob-panel-save", T.t("menuSave"));
+    btn.type = "button";
+    var saved = false;
+    var show = function (key) { btn.textContent = T.t(key); };
+
+    OBStore.libraryHas(data.videoId).then(function (has) {
+      if (has && !btn.disabled) { saved = true; show("menuUnsave"); }
+    });
+
+    btn.addEventListener("click", function () {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = "…";
+      var job = saved
+        ? OBStore.libraryRemove(data.videoId).then(function () { saved = false; return "menuRemoved"; })
+        : OBActions.save({
+            videoId: data.videoId,
+            title: data.title,
+            channel: data.channel,
+            isShort: data.isShort,
+            score: data.score,
+            views: data.views
+          }).then(function () { saved = true; return "menuSaved"; });
+      job.then(function (doneKey) {
+        show(doneKey);
+        setTimeout(function () {
+          btn.disabled = false;
+          show(saved ? "menuUnsave" : "menuSave");
+        }, 1200);
+      }, function () {
+        btn.disabled = false;
+        show("menuFailed");
+      });
+    });
+    return btn;
+  }
+
   function anchor() {
     return document.querySelector("ytd-watch-metadata #above-the-fold")
       || document.querySelector("ytd-watch-metadata")
@@ -158,6 +200,7 @@ var OBPanel = (function () {
     var head = el("div", "ob-panel-head");
     head.appendChild(el("span", "ob-chip " + P.scoreTone(data.score), P.scoreLabel(data.score)));
     head.appendChild(el("span", "ob-head-text", T.t("panelHead")));
+    head.appendChild(saveButton(data));
     panel.appendChild(head);
 
     var unit = T.t(data.isShort ? "unitShorts" : "unitVideos");

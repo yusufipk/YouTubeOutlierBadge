@@ -12,6 +12,11 @@
     <button id="grant" type="button" data-i18n="popupGrant"></button>
   </div>
 
+  <div id="current" class="current" hidden>
+    <div id="currentTitle" class="current-title"></div>
+    <button id="currentSave" type="button" class="wide" data-i18n="menuSave"></button>
+  </div>
+
   <label class="row">
     <span data-i18n="popupEnabled"></span>
     <input type="checkbox" id="enabled">
@@ -57,6 +62,7 @@
 
   <script src="../src/i18n.js"></script>
   <script src="../src/store.js"></script>
+  <script src="../src/actions.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

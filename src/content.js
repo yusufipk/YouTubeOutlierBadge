@@ -335,6 +335,8 @@
       }
       panelState = { kind: "data", data: {
         videoId: videoId,
+        title: details.title || "",
+        channel: details.channel || "",
         score: result.score,
         views: result.views,
         median: result.median,
@@ -350,6 +352,42 @@
       lastError = String(err && err.message ? err.message : err);
       panelState = { kind: "error", message: T.t("panelError", lastError) };
       drawPanel();
+    });
+  }
+
+  /* The video open in this tab, for the popup's add-to-library button. Works
+   * without the panel too (panel turned off, or no score for the channel).
+   * Without panel data the title and channel come from InnerTube, not the
+   * page: right after an in-page navigation the URL already names the new
+   * video while the metadata block still shows the old one. The page text is
+   * only a fallback when InnerTube fails. */
+  function currentVideo() {
+    var shortMatch = /^\/shorts\/([\w-]{11})/.exec(location.pathname);
+    var videoId = shortMatch ? shortMatch[1] : currentWatchId();
+    if (!videoId) return Promise.resolve(null);
+    var data = panelState && panelState.kind === "data" && panelState.data.videoId === videoId
+      ? panelState.data : null;
+    var ctx = {
+      videoId: videoId,
+      isShort: data ? data.isShort : (!!shortMatch || watchIsShort()),
+      title: data ? data.title : "",
+      channel: data ? data.channel : "",
+      score: data ? data.score : null,
+      views: data ? data.views : null
+    };
+    if (ctx.title && ctx.channel) return Promise.resolve(ctx);
+    var text = function (sel) {
+      var node = shortMatch ? null : document.querySelector(sel);
+      return node ? (node.textContent || "").trim() : "";
+    };
+    return OBTube.videoDetails(videoId).then(function (d) {
+      ctx.title = ctx.title || d.title || "";
+      ctx.channel = ctx.channel || d.channel || "";
+      return ctx;
+    }, function () {
+      ctx.title = ctx.title || text("ytd-watch-metadata h1");
+      ctx.channel = ctx.channel || text("ytd-watch-metadata ytd-channel-name a");
+      return ctx;
     });
   }
 
@@ -423,11 +461,18 @@
   }
 
   /* Ayar penceresinden gelen sorular. */
-  api.runtime.onMessage.addListener(function (msg) {
+  /* sendResponse plus `return true` instead of returning a Promise: older
+   * Chrome ignores a Promise from this listener and the popup gets nothing. */
+  api.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     if (msg && msg.type === "ob-stats") {
-      return Promise.resolve({ counters: counters, lastError: lastError });
+      sendResponse({ counters: counters, lastError: lastError });
+      return false;
     }
-    return undefined;
+    if (msg && msg.type === "ob-current") {
+      currentVideo().then(sendResponse, function () { sendResponse(null); });
+      return true;
+    }
+    return false;
   });
 
   api.storage.onChanged.addListener(function (changes, area) {
