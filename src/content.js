@@ -66,10 +66,15 @@
    * play icon plus "44 B" and age as "2 hf. önce" or "18y ago". The full form
    * ("44 bin görüntüleme", "2 hafta önce") is only in the aria-label, so that
    * is read first and the visible text is the fallback for older layouts. */
+  var TITLE_SEL = "h3, #video-title, #video-title-link, .yt-lockup-metadata-view-model__title";
+
   function metaTexts(card) {
     var out = [];
     var nodes = card.querySelectorAll("span, .yt-core-attributed-string");
     for (var i = 0; i < nodes.length; i++) {
+      /* A short title like "I got 1M views" would otherwise be read as the
+       * view count and, merged with max(), inflate the score. */
+      if (nodes[i].closest(TITLE_SEL)) continue;
       var label = (nodes[i].getAttribute("aria-label") || "").trim();
       var t = (nodes[i].textContent || "").trim();
       if (label && label.length <= 40) out.push(label);
@@ -233,7 +238,15 @@
     }).then(function (blob) {
       if (card.obVideoId !== videoId) return;   /* kart başka videoya geçti */
       var own = OBScore.lookupViews(videoId, blob);
-      var views = own ? own.views : domViews(card);
+      /* The baseline is cached for up to ttlHours, so its count for a fresh
+       * upload can be hours behind the card (a video cached at 10K that now
+       * shows 33K scored 0.3x instead of ~1x). Views only grow, so the larger
+       * of the two is the fresher one; the cached count still wins when the
+       * card's rounded text ("33 B") sits just below the exact cached number.
+       * The median itself stays as old as the cache, so on a channel that
+       * uploads daily the score can still run slightly high until it expires. */
+      var dom = domViews(card);
+      var views = own ? Math.max(own.views, dom || 0) : dom;
       if (views != null || isCollectionCard(card)) return { blob: blob, own: own, views: views };
       /* Last resort when the card text can't be read: `next` gives the
        * exact count. Only for videos outside the baseline. */
