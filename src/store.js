@@ -69,31 +69,60 @@ var OBStore = (function () {
     });
   }
 
+  /* Every write reads, changes and writes back the one shared index, and
+   * channels are scored in parallel, so writes wait for each other. */
+  var lastWrite = Promise.resolve();
+
   function writeBaseline(channelId, blob) {
     var key = baselineKey(channelId);
     mem[key] = blob;
     var payload = {};
     payload[key] = blob;
-    return set(payload).then(function () { return touchIndex(channelId); });
+    var write = function () {
+      return set(payload).then(function () { return touchIndex(channelId); });
+    };
+    lastWrite = lastWrite.then(write, write);
+    return lastWrite;
   }
 
-  /* Silinecekleri seçebilmek için kanal başına son yazma zamanı tutulur.
-   * storage.local'ın tamamını okuyup taramak yerine tek bir dizin anahtarı. */
+  /* The index only answers "how many channels are stored" without reading all
+   * of storage.local. Two tabs can still drop each other's entries from it, so
+   * what gets removed is decided from the stored baselines themselves. */
   function touchIndex(channelId) {
     return get("blIndex").then(function (r) {
       var index = r.blIndex || {};
       index[channelId] = Date.now();
-      var ids = Object.keys(index);
-      if (ids.length > MAX_CHANNELS) {
-        ids.sort(function (a, b) { return index[a] - index[b]; });
-        var drop = ids.slice(0, ids.length - MAX_CHANNELS + 40);
-        for (var i = 0; i < drop.length; i++) {
-          delete index[drop[i]];
-          delete mem[baselineKey(drop[i])];
-        }
-        local.remove(drop.map(baselineKey));
-      }
+      if (Object.keys(index).length > MAX_CHANNELS) return prune();
       return set({ blIndex: index });
+    });
+  }
+
+  /* Channel id -> fetch time of every stored baseline. */
+  function storedBaselines() {
+    return get(null).then(function (all) {
+      var stored = {};
+      Object.keys(all).forEach(function (key) {
+        if (key.indexOf("bl:") === 0) stored[key.slice(3)] = all[key].fetchedAt || 0;
+      });
+      return stored;
+    });
+  }
+
+  function prune() {
+    return storedBaselines().then(function (stored) {
+      var ids = Object.keys(stored);
+      var drop = [];
+      if (ids.length > MAX_CHANNELS) {
+        ids.sort(function (a, b) { return stored[a] - stored[b]; });
+        drop = ids.slice(0, ids.length - MAX_CHANNELS + 40);
+      }
+      drop.forEach(function (id) {
+        delete stored[id];
+        delete mem[baselineKey(id)];
+      });
+      return local.remove(drop.map(baselineKey)).then(function () {
+        return set({ blIndex: stored });
+      });
     });
   }
 
@@ -170,9 +199,8 @@ var OBStore = (function () {
 
   function clearBaselines() {
     mem = {};
-    return get("blIndex").then(function (r) {
-      var ids = Object.keys(r.blIndex || {});
-      return local.remove(ids.map(baselineKey).concat(["blIndex"]));
+    return storedBaselines().then(function (stored) {
+      return local.remove(Object.keys(stored).map(baselineKey).concat(["blIndex"]));
     });
   }
 

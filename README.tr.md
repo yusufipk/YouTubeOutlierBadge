@@ -43,7 +43,7 @@ kaçının skorlandığı yazar, rozet çıkmıyorsa nedeni oradan görünür. A
 ve İngilizce, varsayılan olarak tarayıcının diline uyar.
 
 Ayrıştırma ve skor mantığını tarayıcı açmadan denemek için `node test/check.js`
-(gerçek bir kanal çağrısı da atar).
+(gerçek bir kanal çağrısı da atar) ve `node test/cache.js`.
 
 ## Bilinen sınırlar
 
