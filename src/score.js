@@ -88,13 +88,18 @@ var OBScore = (function () {
 
         return schedule(function () {
           var jobs = [];
+          /* A failed request counts as an empty pool for the cards waiting now,
+           * but is not cached: that would leave the channel without scores
+           * until the entry expires. */
+          var failed = false;
+          var asEmpty = function () { failed = true; return []; };
           if (cached) {
             jobs.push(Promise.resolve(cached.video));
           } else {
-            jobs.push(fetchVideos(channelId, s.baselineSize).catch(function () { return []; }));
+            jobs.push(fetchVideos(channelId, s.baselineSize).catch(asEmpty));
           }
           jobs.push(needShorts
-            ? fetchShorts(channelId, s.baselineSize).catch(function () { return []; })
+            ? fetchShorts(channelId, s.baselineSize).catch(asEmpty)
             : Promise.resolve(cached ? cached.short : null));
 
           return Promise.all(jobs).then(function (res) {
@@ -105,7 +110,7 @@ var OBScore = (function () {
               video: res[0],
               short: res[1]
             };
-            OBStore.writeBaseline(channelId, blob);
+            if (!failed) OBStore.writeBaseline(channelId, blob);
             return blob;
           });
         });

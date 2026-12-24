@@ -117,8 +117,63 @@ async function indexTests() {
   eqKept(storage, "settings, library and channel ids are kept");
 }
 
+/* Channel tabs answered from `answers` (tab -> videos, or an Error to throw). */
+function fakeTube(answers) {
+  const calls = [];
+  return {
+    calls,
+    async channelTab(channelId, tab) {
+      calls.push(tab);
+      if (answers[tab] instanceof Error) throw answers[tab];
+      return answers[tab];
+    }
+  };
+}
+
+async function failureTests() {
+  console.log("\n--- failed channel requests ---");
+  const video = (id) => ({ videoId: id, title: id, views: 1000, ageDays: 10 });
+  const five = (prefix) => range(5).map((i) => video(prefix + i));
+  const down = new Error("browse: HTTP 503");
+
+  let storage = memoryStorage({});
+  let answers = { videos: down, shorts: five("s") };
+  let tab = openTab(storage, fakeTube(answers));
+  let got = await tab.OBScore.baseline("UC1", false);
+  await settle();
+  eq(got.video.length, 0, "a failed request still answers with an empty pool");
+  eq(baselines(storage).length, 0, "but the empty pool is not cached");
+  answers.videos = five("v");
+  got = await tab.OBScore.baseline("UC1", false);
+  eq(got.video.length, 5, "the same page gets the videos once YouTube answers again");
+  await settle();
+  got = await openTab(storage, fakeTube({ videos: down })).OBScore.baseline("UC1", false);
+  eq(got.video.length, 5, "a complete answer is cached for the next page");
+
+  answers = { videos: five("v"), shorts: down };
+  let tube = fakeTube(answers);
+  tab = openTab(storage, tube);
+  got = await tab.OBScore.baseline("UC1", true);
+  await settle();
+  eq(got.short.length, 0, "failed Shorts request: empty Shorts pool");
+  eq(storage.data["bl:UC1"].short, null, "the cached videos are kept without a Shorts pool");
+  answers.shorts = five("s");
+  got = await tab.OBScore.baseline("UC1", true);
+  eq(got.short.length, 5, "the next Short on the page asks again");
+  eq(tube.calls.join(), "shorts,shorts", "without fetching the cached videos again");
+
+  storage = memoryStorage({});
+  tube = fakeTube({ videos: [], shorts: [] });
+  tab = openTab(storage, tube);
+  await tab.OBScore.baseline("UCempty", true);
+  await settle();
+  await tab.OBScore.baseline("UCempty", true);
+  eq(tube.calls.length, 2, "a channel that really has no videos is cached and not asked again");
+}
+
 (async () => {
   await indexTests();
+  await failureTests();
   console.log(fails ? "\n" + fails + " checks failed" : "\nall passed");
   process.exit(fails ? 1 : 0);
 })().catch((e) => {
