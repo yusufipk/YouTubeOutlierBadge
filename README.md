@@ -45,7 +45,8 @@ you look first when a badge fails to appear. The interface is available in
 English and Turkish, following the browser's language by default.
 
 To exercise the parsing and scoring logic without opening a browser, run
-`node test/check.js` (it makes one real channel call too) and `node test/cache.js`.
+`node test/check.js` (it makes one real channel call too), `node test/cache.js`
+and `node test/shorts.js`.
 
 ## Known limits
 

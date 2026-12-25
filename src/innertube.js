@@ -164,6 +164,20 @@ var OBTube = (function () {
     };
   }
 
+  /* YouTube moved this count in December 2026, from secondaryText to a row of
+   * metadata parts. The part is picked by its word, so that an age next to it
+   * is never taken for views. */
+  function shortsViews(meta) {
+    var old = P.textOf(meta.secondaryText);
+    if (old) return P.parseCountEn(old);
+    var parts = (meta.secondRow && meta.secondRow.metadataParts) || [];
+    for (var i = 0; i < parts.length; i++) {
+      var text = P.textOf(parts[i].text);
+      if (/view/i.test(text)) return P.parseCountEn(text);
+    }
+    return null;
+  }
+
   /* Shorts sekmesinin 'shortsLockupViewModel' biçimi. Yayın tarihi içermez. */
   function parseShortsLockup(sl) {
     var entity = sl.entityId || "";
@@ -177,7 +191,7 @@ var OBTube = (function () {
     return {
       videoId: vid,
       title: P.textOf(meta.primaryText),
-      views: P.parseCountEn(P.textOf(meta.secondaryText)),
+      views: shortsViews(meta),
       publishedText: "",
       ageDays: null,
       durationSeconds: null,
