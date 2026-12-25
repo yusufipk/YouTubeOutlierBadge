@@ -115,8 +115,9 @@ OBTube.channelTab(CHANNEL, "videos", 30).then((items) => {
   if (withViews.length < 10) { fails++; console.log("FAIL izlenmesi çözülen video sayısı çok düşük"); }
   return OBTube.channelTab(CHANNEL, "shorts", 30);
 }).then((shorts) => {
-  console.log("shorts sekmesi: " + shorts.length + " video, izlenmesi çözülen: " +
-    shorts.filter((v) => v.views).length);
+  const withViews = shorts.filter((v) => v.views).length;
+  console.log("shorts sekmesi: " + shorts.length + " video, izlenmesi çözülen: " + withViews);
+  if (shorts.length && !withViews) { fails++; console.log("FAIL hiçbir Short'un izlenmesi çözülemedi"); }
   return OBTube.resolveChannel("@LinusTechTips");
 }).then((id) => {
   eq(id, CHANNEL, "handle -> kanal kimliği");

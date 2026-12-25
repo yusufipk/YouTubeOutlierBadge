@@ -11,8 +11,9 @@ var OBStore = (function () {
   var api = (typeof browser !== "undefined" ? browser : chrome);
   var local = api.storage.local;
 
-  /* 2: baseline videolarına başlık eklendi (panelin grafik ipuçları için). */
-  var CACHE_VERSION = 2;
+  /* 2: baseline videolarına başlık eklendi (panelin grafik ipuçları için).
+   * 3: YouTube moved the view count of Shorts, so their pools were saved empty. */
+  var CACHE_VERSION = 3;
   var MAX_CHANNELS = 400;   /* aşılınca en eski baseline'lar silinir */
 
   var DEFAULTS = {
