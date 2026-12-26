@@ -59,37 +59,74 @@ var OBTube = (function () {
    * kalır, her istekte iki kez denenmez. */
   var mode = null;
 
-  function pageFetch() {
-    return (typeof content !== "undefined" && content && content.fetch)
-      ? content.fetch.bind(content) : null;
+  function pageTarget() {
+    if (typeof content !== "undefined" && content && typeof content.fetch === "function") {
+      return { fn: function (u, o) { return content.fetch(u, o); }, scope: content };
+    }
+    if (typeof window !== "undefined" && window && window.wrappedJSObject &&
+        typeof window.wrappedJSObject.fetch === "function") {
+      return { fn: function (u, o) { return window.wrappedJSObject.fetch(u, o); }, scope: window };
+    }
+    return null;
   }
 
   function request(url, init) {
-    var direct = function () {
-      return fetch(url, init).then(function (resp) {
-        if (!resp.ok) throw new Error("HTTP " + resp.status);
-        return resp.json();
+    /* Firefox content script'lerinde hem global fetch hem sayfa kompartmanı
+     * fetch'i (content.fetch veya MV3'te window.wrappedJSObject.fetch),
+     * eklenti kompartmanından farklı bir Promise döndürebilir. Bu Promise
+     * doğrudan dışarı verilirse zincirde eklenti tarafı bir Promise
+     * döndürüldüğünde veya Error fırlatıldığında Firefox
+     * "Promise rejection value is a non-unwrappable cross-compartment wrapper"
+     * hatası veriyor. İki yolu da eklentinin kendi Promise'ine sarıyoruz;
+     * json() yerine text() + JSON.parse ile Xray nesnesi yerine düz eklenti
+     * nesnesi üretiyoruz. */
+    function runFetch(fn, scope) {
+      return new Promise(function (resolve, reject) {
+        var fail = function (err) {
+          var msg = "";
+          try { msg = err && err.message ? String(err.message) : String(err); }
+          catch (_) { msg = ""; }
+          reject(new Error(msg || "istek başarısız"));
+        };
+        try {
+          var opts = (scope && init != null && typeof cloneInto === "function")
+            ? cloneInto(init, scope) : init;
+          fn(url, opts).then(function (resp) {
+            try {
+              if (!resp || !resp.ok) {
+                var status = resp && resp.status != null ? resp.status : "?";
+                reject(new Error("HTTP " + status));
+                return;
+              }
+              resp.text().then(function (text) {
+                try { resolve(JSON.parse(text)); }
+                catch (e) { fail(e); }
+              }, fail);
+            } catch (e) {
+              fail(e);
+            }
+          }, fail);
+        } catch (e) {
+          fail(e);
+        }
       });
+    }
+
+    var direct = function () {
+      return runFetch(function (u, o) { return fetch(u, o); }, null);
     };
     var viaPage = function () {
-      var f = pageFetch();
-      if (!f) return Promise.reject(new Error("sayfa fetch'i yok"));
-      /* json() yerine text(): yanıt nesnesi sayfa dünyasından geldiği için
-       * çözülmüş JSON'a Xray üzerinden erişmek sorun çıkarabiliyor, düz metin
-       * çıkarmıyor. */
-      return f(url, init).then(function (resp) {
-        if (!resp.ok) throw new Error("HTTP " + resp.status);
-        return resp.text();
-      }).then(function (text) {
-        return JSON.parse(text);
-      });
+      var target = pageTarget();
+      if (!target) return Promise.reject(new Error("sayfa fetch'i yok"));
+      return runFetch(target.fn, target.scope);
     };
+
     if (mode === "page") return viaPage();
     return direct().then(function (data) {
       mode = "ext";
       return data;
     }, function (err) {
-      if (mode || !pageFetch()) throw err;
+      if (mode === "ext" || !pageTarget()) throw err;
       return viaPage().then(function (data) {
         mode = "page";
         return data;

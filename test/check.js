@@ -96,10 +96,158 @@ eq(low.median, 400000, "kendisi çıkınca medyan kayar");
 const tiny = OBScore.score("x", 5000, false, { video: [{ id: "a", views: 1 }, { id: "b", views: 2 }] });
 eq(tiny.score, null, "3'ten az örnek: skor yok");
 
-console.log("\n--- gerçek InnerTube çağrısı ---");
+function runViaPageTests() {
+  console.log("\n--- fetch / viaPage (Firefox kompartman sarmalayıcısı) ---");
+  let directCalls = 0, pageCalls = 0, cloneCalls = 0;
+  let lastCloned = null, lastReceivedInit = null, cloneShouldThrow = false;
+  let nextDirectResp = null, nextPageResp = null;
+
+  /* Sayfa/WebIDL kompartmanının Promise'ini taklit eder: eklenti callback'i
+   * bir değer döndürürse veya fırlatırsa Firefox'taki cross-compartment
+   * wrapper hatasını üretir. */
+  function foreignThenable(fn) {
+    function guard(cb) {
+      return cb && ((val) => {
+        let ret;
+        try { ret = cb(val); }
+        catch (_) { throw new Error("cross-compartment wrapper: callback threw"); }
+        if (ret !== undefined) throw new Error("cross-compartment wrapper: callback returned value");
+      });
+    }
+    function wrap(p) {
+      return {
+        then(onOk, onErr) { return wrap(p.then(guard(onOk), guard(onErr))); },
+        catch(onErr) { return this.then(undefined, onErr); }
+      };
+    }
+    return wrap(Promise.resolve().then(fn));
+  }
+
+  const pageBox = {
+    console, setTimeout,
+    navigator: { language: "tr-TR" },
+    document: { querySelectorAll: () => [], documentElement: { lang: "en" } },
+    fetch: () => {
+      directCalls++;
+      const step = nextDirectResp;
+      return foreignThenable(() => step());
+    },
+    content: {
+      fetch: function (_url, init) {
+        if (this !== pageBox.content) throw new Error("Illegal invocation (content)");
+        pageCalls++;
+        lastReceivedInit = init;
+        const step = nextPageResp;
+        return foreignThenable(() => step());
+      }
+    },
+    cloneInto: (val, target) => {
+      cloneCalls++;
+      if (target !== pageBox.content) throw new Error("yanlış hedef");
+      if (cloneShouldThrow) throw new Error("dead object");
+      return (lastCloned = JSON.parse(JSON.stringify(val)));
+    }
+  };
+  vm.createContext(pageBox);
+  const BoxPromise = vm.runInContext("Promise", pageBox);
+  const BoxError = vm.runInContext("Error", pageBox);
+  for (const f of ["i18n.js", "parse.js", "innertube.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(dir, f), "utf8"), pageBox, { filename: f });
+  }
+
+  function expectReject(promise, label, substr) {
+    return promise.then(
+      () => { fails++; console.log("FAIL " + label + " reddedilmeliydi"); },
+      (err) => {
+        eq(err instanceof BoxError, true, label + " -> yerel Error");
+        if (substr) eq(err.message.indexOf(substr) >= 0, true, label + " mesajı: " + substr);
+      }
+    );
+  }
+
+  const cid = "UC1234567890123456789012";
+  const okResp = () => ({
+    ok: true, status: 200,
+    text: () => foreignThenable(() => JSON.stringify({ endpoint: { browseEndpoint: { browseId: cid } } }))
+  });
+
+  /* İki eşzamanlı ilk istek: direct HTTP 403 döner, ikisi de viaPage'e düşer. */
+  nextDirectResp = () => ({ ok: false, status: 403, text: () => foreignThenable(() => "") });
+  nextPageResp = okResp;
+  const p1 = pageBox.OBTube.resolveChannel("@pageFallback1");
+  const p2 = pageBox.OBTube.resolveChannel("@pageFallback2");
+  eq(p1 instanceof BoxPromise, true, "ilk yedek çağrı yerel Promise döner");
+  return Promise.all([p1, p2]).then(([id1, id2]) => {
+    eq(id1 === cid && id2 === cid, true, "paralel ilk isteklerin ikisi de viaPage ile çözülür");
+    eq(lastReceivedInit === lastCloned, true, "content.fetch klonlanmış init alır");
+    const p3 = pageBox.OBTube.resolveChannel("@pageModeDirect");
+    eq(p3 instanceof BoxPromise, true, "mode=page iken de yerel Promise döner");
+    return p3;
+  }).then((id) => {
+    eq(id, cid, "mode=page yanıtı çözümlenir");
+    eq(directCalls, 2, "mode=page sonrası direct tekrar denenmez");
+    eq(pageCalls === 3 && cloneCalls === 3, true, "her viaPage çağrısı cloneInto ile gider");
+
+    nextPageResp = () => ({ ok: false, status: 403, text: () => foreignThenable(() => "") });
+    return expectReject(pageBox.OBTube.resolveChannel("@forbidden"), "HTTP 403", "HTTP 403");
+  }).then(() => {
+    nextPageResp = () => ({ ok: true, status: 200, text: () => foreignThenable(() => "<html>bozuk</html>") });
+    return expectReject(pageBox.OBTube.resolveChannel("@badJson"), "bozuk JSON");
+  }).then(() => {
+    nextPageResp = () => null;
+    return expectReject(pageBox.OBTube.resolveChannel("@nullResp"), "null yanıt", "HTTP ?");
+  }).then(() => {
+    nextPageResp = () => { throw { get message() { throw new Error("opaque"); } }; };
+    return expectReject(pageBox.OBTube.resolveChannel("@opaqueErr"), "yabancı hata", "istek başarısız");
+  }).then(() => {
+    cloneShouldThrow = true;
+    const pSync = pageBox.OBTube.resolveChannel("@cloneFail");
+    cloneShouldThrow = false;
+    eq(pSync instanceof BoxPromise, true, "cloneInto senkron fırlatsa bile Promise döner");
+    return expectReject(pSync, "cloneInto hatası", "dead object");
+  }).then(() => {
+    /* Firefox MV3: content.fetch yokken window.wrappedJSObject.fetch yedeği. */
+    let wrappedCalls = 0, wrappedCloned = false;
+    const mv3Box = {
+      console, setTimeout,
+      navigator: { language: "tr-TR" },
+      document: { querySelectorAll: () => [], documentElement: { lang: "en" } },
+      fetch: () => foreignThenable(() => ({ ok: false, status: 403, text: () => foreignThenable(() => "") })),
+      window: {
+        wrappedJSObject: {
+          fetch: function () {
+            if (this !== mv3Box.window.wrappedJSObject) throw new Error("Illegal invocation (wrapped)");
+            wrappedCalls++;
+            return foreignThenable(() => okResp());
+          }
+        }
+      },
+      cloneInto: (val, target) => {
+        if (target !== mv3Box.window) throw new Error("yanlış MV3 hedefi");
+        wrappedCloned = true;
+        return JSON.parse(JSON.stringify(val));
+      }
+    };
+    vm.createContext(mv3Box);
+    const Mv3Promise = vm.runInContext("Promise", mv3Box);
+    for (const f of ["i18n.js", "parse.js", "innertube.js"]) {
+      vm.runInContext(fs.readFileSync(path.join(dir, f), "utf8"), mv3Box, { filename: f });
+    }
+    const pm = mv3Box.OBTube.resolveChannel("@mv3Fallback");
+    eq(pm instanceof Mv3Promise, true, "MV3 wrappedJSObject yedeği yerel Promise döner");
+    return pm.then((id) => {
+      eq(id, cid, "content.fetch yokken window.wrappedJSObject.fetch çalışır");
+      eq(wrappedCalls === 1 && wrappedCloned, true, "MV3 yedeği init'i window'a klonlar");
+    });
+  });
+}
+
 const CHANNEL = process.argv[2] || "UCXuqSBlHAE6Xw-yeJA0Tunw"; /* Linus Tech Tips */
 let probe = null;   /* videoDetails'ı sınamak için kanalın güncel bir videosu */
-OBTube.channelTab(CHANNEL, "videos", 30).then((items) => {
+runViaPageTests().then(() => {
+  console.log("\n--- gerçek InnerTube çağrısı ---");
+  return OBTube.channelTab(CHANNEL, "videos", 30);
+}).then((items) => {
   console.log("videos sekmesi: " + items.length + " video");
   const withViews = items.filter((v) => v.views);
   console.log("izlenmesi çözülen: " + withViews.length);
